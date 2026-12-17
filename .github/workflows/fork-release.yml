@@ -1,0 +1,56 @@
+name: Fork - sync upstream and release chart
+
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Upstream release to publish (default latest)
+        required: false
+      since:
+        description: Previous version to start the release notes from (default last published chart)
+        required: false
+      force:
+        description: Republish even if the chart release already exists
+        type: boolean
+        default: false
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  sync-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+          # A PAT with workflow scope: syncing main and pushing release tags rewrites
+          # .github/workflows, which the built-in GITHUB_TOKEN may not do.
+          token: ${{ secrets.MRBOTM_GITHUB_TOKEN }}
+
+      - uses: azure/setup-helm@v5
+
+      - name: Configure git and registry
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          echo '${{ github.token }}' | helm registry login ghcr.io --username '${{ github.actor }}' --password-stdin
+
+      - name: Sync main with upstream
+        run: .github/fork/release.sh sync-main
+
+      - name: Publish chart for the latest upstream release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SINCE: ${{ inputs.since }}
+          FORCE: ${{ inputs.force }}
+        run: .github/fork/release.sh release
